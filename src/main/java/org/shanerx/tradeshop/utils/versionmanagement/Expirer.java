@@ -33,94 +33,133 @@ import org.shanerx.tradeshop.player.Permissions;
 import org.shanerx.tradeshop.utils.debug.Debug;
 import org.shanerx.tradeshop.utils.debug.DebugLevels;
 
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.chrono.ChronoLocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 
+/**
+ * Self-expiration for DEV builds.
+ * <p>
+ * A DEV jar built with {@code mvn -P expiration} carries {@code builddate.yml}, holding Maven's
+ * build timestamp. Maven writes that timestamp in UTC, so every comparison here is made in UTC.
+ * <ul>
+ *   <li>From {@link #WARN_AFTER_DAYS} days old the console is told, a few times a day, when the build expires.</li>
+ *   <li>From {@link #EXPIRE_AFTER_DAYS} days old the plugin warns admins and disables itself
+ *       {@link #GRACE_TICKS} ticks (one day of uptime) after the server starts.</li>
+ * </ul>
+ * Every task is scheduled on the main thread: disabling a plugin and broadcasting to players are
+ * not safe to do from an async task.
+ */
 public class Expirer {
+
+    static final int EXPIRE_AFTER_DAYS = 60;
+    static final int WARN_AFTER_DAYS = EXPIRE_AFTER_DAYS / 2;
+    static final long TICKS_PER_DAY = 1728000L;
+    static final long GRACE_TICKS = TICKS_PER_DAY;
+
+    private static final int EXPIRED_MESSAGES_PER_DAY = 25, WARNING_MESSAGES_PER_DAY = 10;
+
     private final JavaPlugin plugin;
 
     public Expirer(JavaPlugin plugin) {
         this.plugin = plugin;
     }
 
+    /**
+     * Where a build of the given age stands.
+     *
+     * @param buildTimeUtc the build timestamp, in UTC
+     * @param nowUtc       the current time, in UTC
+     * @return the stage the build is in
+     */
+    static Stage stageOf(LocalDateTime buildTimeUtc, LocalDateTime nowUtc) {
+        if (buildTimeUtc.plusDays(EXPIRE_AFTER_DAYS).isBefore(nowUtc)) return Stage.EXPIRED;
+        if (buildTimeUtc.plusDays(WARN_AFTER_DAYS).isBefore(nowUtc)) return Stage.WARNING;
+        return Stage.FRESH;
+    }
+
+    /**
+     * Parses the {@code buildtime} value Maven writes ({@code yyyy-MM-dd'T'HH.mm.ss}).
+     *
+     * @return the build time, or {@code null} if the value is missing or unfiltered
+     */
+    static LocalDateTime parseBuildTime(String raw) {
+        if (raw == null || raw.trim().isEmpty() || raw.contains("${")) return null;
+        try {
+            return LocalDateTime.parse(raw.trim().replace(".", ":"));
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
     public boolean initiateDevExpiration() {
-        if (!plugin.getDescription().getVersion().toUpperCase().endsWith("DEV") || plugin.getResource("builddate.yml") == null)
+        if (!plugin.getDescription().getVersion().toUpperCase().endsWith("DEV"))
             return false;
 
-        YamlConfiguration buildDateFile = YamlConfiguration.loadConfiguration(new InputStreamReader(plugin.getResource("builddate.yml")));
+        InputStream buildDateResource = plugin.getResource("builddate.yml");
+        if (buildDateResource == null)
+            return false;
 
-        LocalDateTime buildTime = LocalDateTime.parse(buildDateFile.getString("buildtime").replace(".", ":"));
-        BukkitScheduler scheduler = plugin.getServer().getScheduler();
-
-        final int devExpirationDays = 60, disableDayMessages = 25, expiredMessagesPerDay = 10;
-        final long postExpirationRunTimeInTicks = 1728000, ticksPerDay = 1728000;
-
+        YamlConfiguration buildDateFile = YamlConfiguration.loadConfiguration(new InputStreamReader(buildDateResource, StandardCharsets.UTF_8));
+        LocalDateTime buildTime = parseBuildTime(buildDateFile.getString("buildtime"));
         Debug debugger = Debug.findDebugger();
 
-        if (buildTime.plusDays(devExpirationDays).isBefore(ChronoLocalDateTime.from(LocalDateTime.now()))) {
-
-            // Sends a repeating message notifying of updates
-            scheduler.runTaskTimerAsynchronously(plugin, new Runnable() {
-                @Override
-                public void run() {
-                    debugger.log("You are currently running a DEV version that is past its expiration date. The plugin will disable soon!", DebugLevels.DEV_EXPIRATION);
-                    debugger.log("Please update IMMEDIATELY to a newer DEV version for testing or BETA/RELEASE if on a live server.", DebugLevels.DEV_EXPIRATION);
-                }
-            }, 5L, postExpirationRunTimeInTicks / disableDayMessages);
-
-            // Sends a messages when 90% of the run time is up
-            scheduler.runTaskLaterAsynchronously(plugin, new Runnable() {
-                @Override
-                public void run() {
-                    // Calculates then amount of seconds of 10% of the total time
-                    long remainingTime = (long) (postExpirationRunTimeInTicks * 0.1 / 20);
-
-                    Debug.findDebugger().log("Post expiration use time will expire and the plugin will be disabled in: " + formatSeconds(remainingTime), DebugLevels.DEV_EXPIRATION);
-                    plugin.getServer().broadcast(colorize(Debug.findDebugger().getFormattedPrefix(DebugLevels.DEV_EXPIRATION) + "&4Post expiration use time will expire and the plugin will be disabled in: " + formatSeconds(remainingTime)), Permissions.ADMIN.getPerm().toString());
-                }
-            }, (long) (postExpirationRunTimeInTicks * 0.9));
-
-            // Sends a messages when 95% of the run time is up
-            scheduler.runTaskLaterAsynchronously(plugin, new Runnable() {
-                @Override
-                public void run() {
-                    // Calculates then amount of seconds of 5% of the total time
-                    long remainingTime = (long) (postExpirationRunTimeInTicks * 0.05 / 20);
-
-                    Debug.findDebugger().log("Post expiration use time will expire and the plugin will be disabled in: " + formatSeconds(remainingTime), DebugLevels.DEV_EXPIRATION);
-                    plugin.getServer().broadcast(colorize(Debug.findDebugger().getFormattedPrefix(DebugLevels.DEV_EXPIRATION) + "&4Post expiration use time will expire and the plugin will be disabled in: " + formatSeconds(remainingTime)), Permissions.ADMIN.getPerm().toString());
-                }
-            }, (long) (postExpirationRunTimeInTicks * 0.95));
-
-            // Disables the plugin when time is up
-            scheduler.runTaskLaterAsynchronously(plugin, new Runnable() {
-                @Override
-                public void run() {
-                    Debug.findDebugger().log("Post expiration use time has Expired! The plugin will now disable.", DebugLevels.DEV_EXPIRATION);
-                    plugin.getServer().broadcast(colorize(Debug.findDebugger().getFormattedPrefix(DebugLevels.DEV_EXPIRATION) + "&4Post expiration use time has Expired! The plugin will now disable."), Permissions.ADMIN.getPerm().toString());
-                    plugin.getServer().getPluginManager().disablePlugin(plugin);
-                }
-            }, postExpirationRunTimeInTicks);
-
-            return true;
-
-            // Messages start after half of the expiration time
-        } else if (buildTime.plusDays(devExpirationDays / 2).isBefore(ChronoLocalDateTime.from(LocalDateTime.now()))) {
-            // Sends a repeating message notifying of updates
-            scheduler.runTaskTimerAsynchronously(plugin, new Runnable() {
-                @Override
-                public void run() {
-                    Debug.findDebugger().log("You are currently running a DEV version that is past its expiration date.", DebugLevels.DEV_EXPIRATION);
-                    Debug.findDebugger().log("Please update to a newer DEV version for testing or BETA/RELEASE if on a live server.", DebugLevels.DEV_EXPIRATION);
-                }
-            }, 5L, ticksPerDay / expiredMessagesPerDay);
-
-            return true;
+        if (buildTime == null) {
+            // A broken build date must never stop the plugin from loading.
+            debugger.log("Could not read the build date of this DEV build, so it will not expire.", DebugLevels.DEV_EXPIRATION);
+            return false;
         }
 
-        return false;
+        LocalDateTime expiresAt = buildTime.plusDays(EXPIRE_AFTER_DAYS);
+        BukkitScheduler scheduler = plugin.getServer().getScheduler();
+
+        switch (stageOf(buildTime, LocalDateTime.now(ZoneOffset.UTC))) {
+            case EXPIRED:
+                // Repeating notice in the console.
+                scheduler.runTaskTimer(plugin, () -> {
+                    debugger.log("You are running a DEV build that expired on " + expiresAt.toLocalDate() + " (UTC). The plugin will disable itself soon!", DebugLevels.DEV_EXPIRATION);
+                    debugger.log("Please update IMMEDIATELY to a newer DEV build for testing, or a BETA/RELEASE build on a live server.", DebugLevels.DEV_EXPIRATION);
+                }, 5L, TICKS_PER_DAY / EXPIRED_MESSAGES_PER_DAY);
+
+                // Countdown notices to admins at 90% and 95% of the grace time.
+                scheduleCountdown(scheduler, 0.9);
+                scheduleCountdown(scheduler, 0.95);
+
+                // Disables the plugin when the grace time is up.
+                scheduler.runTaskLater(plugin, () -> {
+                    notifyAdmins("Post expiration use time has Expired! The plugin will now disable.");
+                    plugin.getServer().getPluginManager().disablePlugin(plugin);
+                }, GRACE_TICKS);
+
+                return true;
+
+            case WARNING:
+                scheduler.runTaskTimer(plugin, () -> {
+                    debugger.log("You are running a DEV build that will expire on " + expiresAt.toLocalDate() + " (UTC).", DebugLevels.DEV_EXPIRATION);
+                    debugger.log("Please update to a newer DEV build for testing, or a BETA/RELEASE build on a live server.", DebugLevels.DEV_EXPIRATION);
+                }, 5L, TICKS_PER_DAY / WARNING_MESSAGES_PER_DAY);
+
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private void scheduleCountdown(BukkitScheduler scheduler, double elapsedFraction) {
+        long remainingSeconds = (long) (GRACE_TICKS * (1 - elapsedFraction) / 20);
+        scheduler.runTaskLater(plugin,
+                () -> notifyAdmins("Post expiration use time will expire and the plugin will be disabled in: " + formatSeconds(remainingSeconds)),
+                (long) (GRACE_TICKS * elapsedFraction));
+    }
+
+    private void notifyAdmins(String message) {
+        Debug.findDebugger().log(message, DebugLevels.DEV_EXPIRATION);
+        plugin.getServer().broadcast(colorize(Debug.findDebugger().getFormattedPrefix(DebugLevels.DEV_EXPIRATION) + "&4" + message), Permissions.ADMIN.getPerm().toString());
     }
 
     public String colorize(String msg) {
@@ -131,5 +170,11 @@ public class Expirer {
         Duration duration = Duration.ofSeconds(seconds);
 
         return String.format("%02d:%02d:%02d", duration.toHours(), duration.toMinutes() % 60, seconds % 60);
+    }
+
+    enum Stage {
+        FRESH,
+        WARNING,
+        EXPIRED
     }
 }
