@@ -1,7 +1,11 @@
 name: ${project.name}
 version: ${project.version}
 main: org.shanerx.tradeshop.TradeShop
-api-version: 1.14
+# 1.20 is the oldest server this build runs on: it uses PlayerSignOpenEvent, hanging
+# signs, sign sides and getBasePotionType, none of which exist before 1.20, and it
+# needs BKCommonLib. Declaring 1.20 makes an older server refuse to load the plugin
+# with a clear message instead of failing partway through enabling it.
+api-version: '1.20'
 load: POSTWORLD
 depend: [BKCommonLib]
 
