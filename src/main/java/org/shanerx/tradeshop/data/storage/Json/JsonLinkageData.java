@@ -27,7 +27,10 @@ package org.shanerx.tradeshop.data.storage.Json;
 
 import org.bukkit.World;
 import org.shanerx.tradeshop.data.storage.LinkageConfiguration;
+import org.shanerx.tradeshop.shoplocation.ShopLocation;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class JsonLinkageData extends JsonConfiguration implements LinkageConfiguration {
@@ -43,6 +46,45 @@ public class JsonLinkageData extends JsonConfiguration implements LinkageConfigu
     public void load() {
         loadFile();
         linkageData = getMapParameterized("linkage_data");
+        if (linkageData == null)
+            linkageData = new HashMap<>();
+
+        migrateLegacyKeys();
+    }
+
+    /**
+     * Rewrites chest links written by older builds into the form this build looks up.
+     *
+     * <p>Links are looked up by {@code ShopLocation.toString()}, both the chest key
+     * and the shop it points at. 2.6.1 wrote both from double coordinates
+     * ({@code l::world::100.0::64.0::200.0}), so after the upgrade no chest was
+     * linked to its shop: {@code ShopChest.isShopChest} answered false and the
+     * chests were left unprotected.
+     */
+    private void migrateLegacyKeys() {
+        Map<String, Object> migrated = new LinkedHashMap<>();
+        boolean changed = false;
+
+        for (Map.Entry<String, Object> link : linkageData.entrySet()) {
+            String chest = ShopLocation.canonicalKey(link.getKey());
+            String shop = link.getValue() == null ? null : ShopLocation.canonicalKey(link.getValue().toString());
+
+            String chestKey = chest != null ? chest : link.getKey();
+            Object shopValue = shop != null ? shop : link.getValue();
+
+            if (!chestKey.equals(link.getKey()) || (shop != null && !shop.equals(String.valueOf(link.getValue()))))
+                changed = true;
+
+            // A link already in the current form wins over an old one for the same chest.
+            if (chestKey.equals(link.getKey()) || !migrated.containsKey(chestKey))
+                migrated.put(chestKey, shopValue);
+        }
+
+        if (!changed)
+            return;
+
+        linkageData = migrated;
+        save();
     }
 
     @Override

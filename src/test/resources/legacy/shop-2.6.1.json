@@ -1,0 +1,75 @@
+{
+  "l::legacyshop::0.0::65.0::0.0": {
+    "shopLoc": {
+      "div": "::",
+      "worldName": "legacyshop",
+      "x": 0.0,
+      "y": 65.0,
+      "z": 0.0
+    },
+    "owner": {
+      "player": "48cfef7e-2e91-4a74-9470-0e4a14feabd4",
+      "role": "OWNER"
+    },
+    "managers": [],
+    "members": [],
+    "shopType": "TRADE",
+    "product": [
+      {
+        "itemStack": {
+          "==": "org.bukkit.inventory.ItemStack",
+          "v": 3700,
+          "type": "DIAMOND"
+        },
+        "itemStackB64": null,
+        "itemSettings": {
+          "COMPARE_NAME": {
+            "value": true
+          },
+          "COMPARE_DURABILITY": {
+            "value": 1
+          }
+        }
+      }
+    ],
+    "cost": [
+      {
+        "itemStack": {
+          "==": "org.bukkit.inventory.ItemStack",
+          "v": 3700,
+          "type": "EMERALD",
+          "amount": 2
+        },
+        "itemStackB64": null,
+        "itemSettings": {
+          "COMPARE_NAME": {
+            "value": true
+          },
+          "COMPARE_DURABILITY": {
+            "value": 1
+          }
+        }
+      }
+    ],
+    "chestLoc": {
+      "div": "::",
+      "worldName": "legacyshop",
+      "x": 0.0,
+      "y": 64.0,
+      "z": 0.0
+    },
+    "status": "OPEN",
+    "shopSettings": {
+      "HOPPER_IMPORT": {
+        "value": false
+      },
+      "HOPPER_EXPORT": {
+        "value": false
+      },
+      "NO_COST": {
+        "value": false
+      }
+    },
+    "availableTrades": 0
+  }
+}

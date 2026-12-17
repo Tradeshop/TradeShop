@@ -42,8 +42,16 @@ public class ObjectHolder<Type> {
         this.obj = obj;
     }
 
+    /**
+     * Reads a stored holder.
+     *
+     * <p>This build writes the value under {@code obj}. 2.6.1 wrote holders with Gson,
+     * where the field is {@code @SerializedName(value = "value", alternate = "obj")},
+     * so every shop and item setting it saved is under {@code value}. Reading only
+     * {@code obj} turned each of those into a holder of null.
+     */
     public static ObjectHolder<?> deserialize(Map<String, Object> serialized) {
-        return new ObjectHolder<>(serialized.get("obj"));
+        return new ObjectHolder<>(serialized.containsKey("obj") ? serialized.get("obj") : serialized.get("value"));
     }
 
     public Map<String, Object> serialize() {

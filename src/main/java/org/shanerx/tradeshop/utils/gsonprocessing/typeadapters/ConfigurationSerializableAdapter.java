@@ -29,6 +29,7 @@ import com.google.gson.*;
 import com.google.gson.reflect.TypeToken;
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
+import org.bukkit.inventory.ItemStack;
 import org.shanerx.tradeshop.TradeShop;
 import org.shanerx.tradeshop.utils.debug.Debug;
 import org.shanerx.tradeshop.utils.debug.DebugLevels;
@@ -45,6 +46,22 @@ public class ConfigurationSerializableAdapter implements JsonSerializer<Configur
 
     final Type objectStringMapType = new TypeToken<Map<String, Object>>() {
     }.getType();
+
+    /**
+     * Reads an ItemStack that 2.6.1 stored, from the map its JSON parses to.
+     *
+     * <p>2.6.1 saved shops with Gson and wrote each ItemStack through this adapter:
+     * a map typed by its {@code ==} key, nested metadata typed the same way, numbers
+     * as JSON doubles and line breaks escaped. The map is turned back into JSON and
+     * read through this adapter again, so each of those is undone exactly as it was
+     * when 2.6.1 read its own files.
+     */
+    public static ItemStack readItemStack(Map<String, Object> stored) {
+        Gson gson = new GsonBuilder()
+                .registerTypeHierarchyAdapter(ConfigurationSerializable.class, new ConfigurationSerializableAdapter())
+                .create();
+        return gson.fromJson(gson.toJsonTree(stored), ItemStack.class);
+    }
 
     @Override
     public ConfigurationSerializable deserialize(
