@@ -556,7 +556,13 @@ public class Utils {
 
         ShopChest shopChest;
         Shop shop;
-        Block chest = findShopChest(shopSign.getBlock());
+
+        if (!shopType.isITrade()) {
+            // Inside the non-iTrade branch, as in 2.6.1. An iTrade shop needs no chest and
+            // usually has none, so findShopChest answers null and ShopChest.isShopChest
+            // threw on it: creating an iTrade sign with nothing next to it failed with a
+            // NullPointerException.
+            Block chest = findShopChest(shopSign.getBlock());
 
             if (ShopChest.isShopChest(chest)) {
                 shopChest = new ShopChest(chest.getLocation());
@@ -564,7 +570,6 @@ public class Utils {
                 shopChest = new ShopChest(chest, creator.getUniqueId(), shopSign.getLocation());
             }
 
-        if (!shopType.isITrade()) {
             if (shopChest.hasOwner() && !shopChest.getOwner().equals(owner.getUUID())) {
                 Message.NO_SHOP_PERMISSION.sendMessage(creator);
                 return null;
