@@ -288,6 +288,13 @@ public class Shop {
                         // getMapParameterized rather than a cast of get(): the raw get()
                         // hands back the storage layer's own node type, which is not a
                         // java.util.Map, and only the typed getters convert it.
+                        // 2.6.1 wrote "chestLoc": null for a shop with no chest - every
+                        // iTrade shop - and getMapParameterized would hand that to
+                        // ShopLocation.deserialize as a null map, or store an empty one.
+                        if (data.get(key) == null) {
+                            shop.chestLoc = null;
+                            break;
+                        }
                         shop.chestLoc = data.get(key) instanceof String ?
                                 ShopLocation.deserialize(data.get(key).toString()) :
                                 ShopLocation.deserialize(data.getMapParameterized(key));

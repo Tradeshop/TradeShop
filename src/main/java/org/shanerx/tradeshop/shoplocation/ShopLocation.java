@@ -29,14 +29,16 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.shanerx.tradeshop.utils.objects.ObjectHolder;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public class ShopLocation {
 
-    final private String div = "::";
+    private static final String DIV = "::";
+    final private String div = DIV;
     private final String worldName;
     private final int x, y, z;
     private transient World world;
@@ -65,28 +67,111 @@ public class ShopLocation {
         this.z = loc.getBlockZ();
     }
 
+    /**
+     * Reads a location key such as {@code l::world::0::65::0} back into a location.
+     *
+     * <p>Coordinates are read as numbers and floored to the block, not as integers.
+     * 2.6.1 kept its coordinates as doubles and wrote every key, chest link and
+     * player shop list in that form - {@code l::world::100.0::64.0::200.0}. The old
+     * body here read them with {@code ObjectHolder.asInteger}, which answers null for
+     * the String "100.0" ({@code Integer.parseInt} rejects it and {@code isInteger}
+     * only looks at Integer and Double objects), and the null was then unboxed into
+     * the int constructor. Every location a 2.6.1 server had written threw a
+     * NullPointerException here.
+     *
+     * @return the location, or null when the string is not a location key
+     * @throws IllegalWorldException when the key names a world that is not loaded
+     */
     public static ShopLocation deserialize(String loc) {
-        if (loc.startsWith("l")) {
-            String[] locA = loc.contains("::") ? loc.split("::") : loc.split("_"); //Keep same as div
-            ObjectHolder<?> x = new ObjectHolder<>(locA[2]), y = new ObjectHolder<>(locA[3]), z = new ObjectHolder<>(locA[4]);
+        String[] parts = parseKey(loc);
+        if (parts == null)
+            return null;
 
-            World world = Bukkit.getWorld(locA[1]);
-            if (world == null)
-                world = Bukkit.getWorld(locA[1].replace("-", "_"));
-            if (world == null) {
-                throw new IllegalWorldException("Cannot find world " + locA[1], new WorldlessLocation(x.asDouble(), y.asDouble(), z.asDouble()));
-                // Not to maintainer: do NOT remove this artificial error, it is supposed to be caught elsewhere
-                // (Temporary fix for metadata world renaming bug until metadata is removed entirely)
-            }
+        int x = Integer.parseInt(parts[1]), y = Integer.parseInt(parts[2]), z = Integer.parseInt(parts[3]);
 
-            return new ShopLocation(world, x.asInteger(), y.asInteger(), z.asInteger());
+        World world = Bukkit.getWorld(parts[0]);
+        if (world == null)
+            world = Bukkit.getWorld(parts[0].replace("-", "_"));
+        if (world == null) {
+            throw new IllegalWorldException("Cannot find world " + parts[0], new WorldlessLocation(x, y, z));
+            // Not to maintainer: do NOT remove this artificial error, it is supposed to be caught elsewhere
+            // (Temporary fix for metadata world renaming bug until metadata is removed entirely)
         }
 
-        return null;
+        return new ShopLocation(world, x, y, z);
     }
 
+    /**
+     * The key this build writes for a stored location key, whichever build wrote it.
+     *
+     * <p>Answers {@code l::world::100::64::200} for the 2.6.1 form
+     * {@code l::world::100.0::64.0::200.0}, for the older underscore form
+     * {@code l_world_100_64_200}, and for the current form itself. It needs no loaded
+     * world, so stored data can be migrated before - or without - the world it
+     * names being loaded.
+     *
+     * @return the current form of the key, or null when the string is not a location key
+     */
+    public static String canonicalKey(String key) {
+        String[] parts = parseKey(key);
+        return parts == null ? null : "l" + DIV + parts[0] + DIV + parts[1] + DIV + parts[2] + DIV + parts[3];
+    }
+
+    /**
+     * Splits a location key into the world name and three block coordinates.
+     *
+     * <p>The coordinates are the last three fields and the world name is everything
+     * between the leading "l" and them, so a world whose name holds the separator -
+     * {@code my_world} in the underscore form - still splits correctly.
+     *
+     * @return {world, x, y, z} with the coordinates as whole block numbers, or null
+     */
+    private static String[] parseKey(String key) {
+        if (key == null || !key.startsWith("l"))
+            return null;
+
+        String separator = key.contains(DIV) ? DIV : "_";
+        String[] fields = key.split(Pattern.quote(separator), -1);
+        if (fields.length < 5 || !fields[0].equals("l"))
+            return null;
+
+        String world = String.join(separator, Arrays.copyOfRange(fields, 1, fields.length - 3));
+        if (world.isEmpty())
+            return null;
+
+        try {
+            return new String[]{world,
+                    blockCoordinate(fields[fields.length - 3]),
+                    blockCoordinate(fields[fields.length - 2]),
+                    blockCoordinate(fields[fields.length - 1])};
+        } catch (NumberFormatException notALocation) {
+            return null;
+        }
+    }
+
+    private static String blockCoordinate(String stored) {
+        double value = Double.parseDouble(stored.trim());
+        if (Double.isNaN(value) || Double.isInfinite(value))
+            throw new NumberFormatException(stored);
+        return String.valueOf((int) Math.floor(value));
+    }
+
+    /**
+     * Reads a location stored as an object.
+     *
+     * <p>2.6.1 wrote this object with Gson straight from its fields, so its world is
+     * under {@code worldName}; this build writes {@code world}. Both are read, so a
+     * shop saved by 2.6.1 still finds its sign and its chest.
+     *
+     * @return the location, or null when the map is null or is not a location
+     */
     public static ShopLocation deserialize(Map<String, Object> loc) {
-        if (loc.containsKey("world") && loc.containsKey("x") && loc.containsKey("y") && loc.containsKey("z")) {
+        if (loc != null && !loc.containsKey("world") && loc.containsKey("worldName")) {
+            loc = new HashMap<>(loc);
+            loc.put("world", loc.get("worldName"));
+        }
+
+        if (loc != null && loc.containsKey("world") && loc.get("world") != null && loc.containsKey("x") && loc.containsKey("y") && loc.containsKey("z")) {
             World world = Bukkit.getWorld(loc.get("world").toString());
             if (world == null)
                 world = Bukkit.getWorld(loc.get("world").toString().replace("-", "_"));
