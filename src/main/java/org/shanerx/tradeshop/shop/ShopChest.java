@@ -72,6 +72,8 @@ public class ShopChest {
     }
 
     public static boolean isShopChest(Block checking) {
+        if (checking == null) return false;
+
         ShopLocation linked = PLUGIN.getVarManager().getDataStorage().getChestLinkage(new ShopLocation(checking.getLocation()));
 
         if (linked != null) return true;

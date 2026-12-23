@@ -161,6 +161,32 @@ public class Shop {
     }
 
     /**
+     * Creates a Shop being read from storage, without touching the world.
+     *
+     * <p>{@link #deserialize} used to go through {@link #Shop(Location, ShopType, ShopUser)},
+     * which ends in {@link #fixAfterLoad()}: a search for the shop's chest, chest
+     * linkage and a sign update, all before the stored {@code chestLoc} had been read.
+     * A shop whose chest was missing threw a NullPointerException there, and
+     * {@code /tradeshop find} - which loads shops off the main thread - reached block
+     * reads and sign updates from its async task. Both callers of {@code deserialize}
+     * already finish the shop themselves: {@code load} with {@code fixAfterLoad()} on
+     * the main thread, {@code loadASync} with {@code aSyncFix()}.
+     */
+    private Shop(ShopLocation shopLoc, ShopType shopType, ShopUser owner) {
+        this.shopLoc = shopLoc;
+        this.shopType = shopType;
+        this.owner = owner;
+        this.aSync = true;
+
+        managers = new HashSet<>();
+        members = new HashSet<>();
+        product = new ArrayList<>();
+        cost = new ArrayList<>();
+
+        setShopSettings(shopType);
+    }
+
+    /**
      * Loads a shop from file and returns the Shop object
      *
      * @param loc Location of the shop sign
@@ -186,6 +212,9 @@ public class Shop {
      * @return Shop storage as ShopChest
      */
     public ShopChest getChestAsSC() {
+        // Null when there is no storage (every iTrade shop, or a chest the owner broke),
+        // which ShopSubCommand and hasStock already check for. It used to throw instead.
+        if (chestLoc == null) return null;
         ShopChest sc = new ShopChest(chestLoc.getLocation());
         return sc != null ? sc : new ShopChest(getInventoryLocation().getBlock(), getOwner().getUUID(), getShopLocation());
     }
@@ -237,7 +266,7 @@ public class Shop {
      * @return Shop object from file
      */
     public static Shop deserialize(FlatFileSection data) {
-        Shop shop = new Shop(ShopLocation.deserialize(data.getMapParameterized("shopLoc")).getLocation(),
+        Shop shop = new Shop(ShopLocation.deserialize(data.getMapParameterized("shopLoc")),
             ShopType.valueOf(data.getString("shopType")),
             ShopUser.deserialize(data.getMapParameterized("owner")));
 
@@ -467,7 +496,11 @@ public class Shop {
         map.put("shopType", shopType.name());
         map.put("product", products);
         map.put("cost", costs);
-        map.put("chestLoc", chestLoc.serialize());
+        // Left out rather than dereferenced when there is no chest. chestLoc is null for
+        // every iTrade shop and after removeStorage(), and serialize() threw on both,
+        // so those shops could not be saved. deserialize leaves a missing key as null.
+        if (chestLoc != null)
+            map.put("chestLoc", chestLoc.serialize());
         map.put("status", status.toString());
         map.put("shopSettings", settings);
         map.put("availableTrades", availableTrades);
@@ -503,12 +536,23 @@ public class Shop {
 
         if (!getShopType().isITrade()) {
             if (chestLoc == null && getShopLocation() != null) {
-                chestLoc = new ShopLocation(new Utils().findShopChest(getShopLocation().getBlock()).getLocation());
+                // findShopChest answers null when no container is next to the sign - a
+                // chest broken while the server was down, or one never placed. The shop
+                // still loads, without storage, rather than throwing here.
+                Block found = new Utils().findShopChest(getShopLocation().getBlock());
+                if (found != null)
+                    chestLoc = new ShopLocation(found.getLocation());
             }
-            chestLoc.stringToWorld();
 
-            cost.removeIf(item -> item.getItemStack() == null || (item.getItemStack().getType().toString().endsWith("SHULKER_BOX") && getInventoryLocation().getBlock().getType().toString().endsWith("SHULKER_BOX")));
-            plugin.getDataStorage().addChestLinkage(chestLoc, shopLoc);
+            if (chestLoc != null) {
+                chestLoc.stringToWorld();
+
+                cost.removeIf(item -> item.getItemStack() == null || (item.getItemStack().getType().toString().endsWith("SHULKER_BOX") && getInventoryLocation().getBlock().getType().toString().endsWith("SHULKER_BOX")));
+                // addSideItem no longer applies this while a shop is read from storage, so
+                // the product side gets the same check here, as it did when it was read.
+                product.removeIf(item -> item.getItemStack() == null || (item.getItemStack().getType().toString().endsWith("SHULKER_BOX") && getInventoryLocation().getBlock().getType().toString().endsWith("SHULKER_BOX")));
+                plugin.getDataStorage().addChestLinkage(chestLoc, shopLoc);
+            }
         }
 
         aFixup();
@@ -624,6 +668,10 @@ public class Shop {
      * Updates the text on the shops sign
      */
     public void updateSign() {
+        // Checked before getShopSign(), which reads the block. updateSign(Sign) checks
+        // aSync too, but only after that read has already happened off the main thread.
+        if (aSync) return;
+
         updateSign(getShopSign());
     }
 
@@ -1387,7 +1435,9 @@ public class Shop {
         //*/
 
 
-        if (!getShopType().isITrade() && chestLoc != null)
+        // Not while the shop is being read off the main thread: it reads the chest block.
+        // fixAfterLoad applies the same filter on the main thread once the shop is loaded.
+        if (!aSync && !getShopType().isITrade() && chestLoc != null)
             getSide(side).removeIf(item -> item.getItemStack().getType().toString().endsWith("SHULKER_BOX") && getInventoryLocation().getBlock().getType().toString().endsWith("SHULKER_BOX"));
 
         saveShop();

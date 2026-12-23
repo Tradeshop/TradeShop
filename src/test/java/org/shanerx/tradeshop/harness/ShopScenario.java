@@ -82,8 +82,12 @@ public abstract class ShopScenario {
 
     /** Line 1 is the product the shop gives, line 2 the cost it takes. */
     protected void createShop(String product, String cost) {
+        createShop(ShopType.TRADE, product, cost);
+    }
+
+    protected void createShop(ShopType type, String product, String cost) {
         SignChangeEvent event = new SignChangeEvent(signBlock, owner,
-                new String[]{ShopType.TRADE.toHeader(), product, cost, ""});
+                new String[]{type.toHeader(), product, cost, ""});
         server.getPluginManager().callEvent(event);
         applySignEdit(event);
     }

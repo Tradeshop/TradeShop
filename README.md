@@ -12,7 +12,8 @@ This plugin manages how players trade one item for another. The concept behind i
 > **Authors:** Lori00 / ShanerX & KillerOfPie<br/>
 > **Name:** TradeShop<br/>
 > **Version:** v2.6.1-STABLE<br/>
-> **Tested MC versions:** MC-1.14.x, 1.15.x, 1.16.x, 1.17.x, 1.18.x, 1.19.x <br/>
+> **Tested MC versions:** MC-1.14.x, 1.15.x, 1.16.x, 1.17.x, 1.18.x, 1.19.x (v2.6.1) <br/>
+> **Requires (v2.6.2 and later):** MC 1.20 or newer and BKCommonLib <br/>
 
 >*Please see [the wiki](https://github.com/Tradeshop/TradeShop/wiki/Version-Support) for more information regarding supported versions.*
 
