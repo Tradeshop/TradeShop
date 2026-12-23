@@ -135,7 +135,7 @@ public class ShopLocation {
         if (fields.length < 5 || !fields[0].equals("l"))
             return null;
 
-        String world = String.join(separator, Arrays.copyOfRange(fields, 1, fields.length - 3));
+        String world = loadedWorldName(String.join(separator, Arrays.copyOfRange(fields, 1, fields.length - 3)));
         if (world.isEmpty())
             return null;
 
@@ -147,6 +147,24 @@ public class ShopLocation {
         } catch (NumberFormatException notALocation) {
             return null;
         }
+    }
+
+    /**
+     * The name of the loaded world a stored name stands for.
+     *
+     * <p>Older builds wrote a world's "_" as "-" (the underscore was their key
+     * separator), which is why {@link #deserialize(String)} falls back to
+     * {@code replace("-", "_")}. Keeping the stored spelling here would turn
+     * {@code l_world-nether_1_2_3} into {@code l::world-nether::1::2::3}, which no
+     * lookup asks for. So the "-" spelling is swapped for "_" when only the swapped
+     * name is a loaded world, as the old migration did; a world that really is named
+     * with "-", or a name with no loaded world at all, is kept as written.
+     */
+    private static String loadedWorldName(String stored) {
+        if (Bukkit.getServer() == null || !stored.contains("-") || Bukkit.getWorld(stored) != null)
+            return stored;
+        String underscored = stored.replace("-", "_");
+        return Bukkit.getWorld(underscored) != null ? underscored : stored;
     }
 
     private static String blockCoordinate(String stored) {

@@ -139,6 +139,20 @@ class LegacyDataUpgradeTest extends ShopScenario {
     }
 
     @Test
+    void anUnderscoreKeyWhoseWorldWasWrittenWithADashReadsToTheLoadedWorld() {
+        addWorld("old_nether");
+        addWorld("real-dash");
+
+        assertEquals("l::old_nether::1::2::3", ShopLocation.canonicalKey("l_old-nether_1_2_3"),
+                "older builds wrote a world's _ as -; the key must name the loaded world old_nether, "
+                        + "or no lookup finds the shop");
+        assertEquals("l::real-dash::1::2::3", ShopLocation.canonicalKey("l_real-dash_1_2_3"),
+                "a world that really is named with - keeps its name");
+        assertEquals("l::not-loaded::1::2::3", ShopLocation.canonicalKey("l_not-loaded_1_2_3"),
+                "and a name with no loaded world is kept as written");
+    }
+
+    @Test
     void aSettingSavedBy261KeepsItsValue() {
         assertEquals(Boolean.TRUE, ObjectHolder.deserialize(Collections.singletonMap("value", true)).getObject(),
                 "2.6.1 wrote setting holders as {\"value\": ...}");
