@@ -49,6 +49,7 @@ import org.shanerx.tradeshop.TradeShop;
 import org.shanerx.tradeshop.utils.debug.Debug;
 import org.shanerx.tradeshop.utils.debug.DebugLevels;
 import org.shanerx.tradeshop.utils.gsonprocessing.GsonProcessor;
+import org.shanerx.tradeshop.utils.gsonprocessing.typeadapters.ConfigurationSerializableAdapter;
 import org.shanerx.tradeshop.utils.objects.ObjectHolder;
 import org.shanerx.tradeshop.utils.simplix.serializers.ConfSerSerializer;
 
@@ -262,6 +263,21 @@ public class ShopItemStack implements Cloneable {
                     break;
                 case "itemStackB64":
                     item.setItemStackB64(value.toString());
+                    break;
+                case "itemStack":
+                    // The 2.6.1 encoding: Gson wrote the Bukkit ItemStack field through
+                    // ConfigurationSerializableAdapter, so it is a "=="-typed map whose
+                    // nested meta is typed the same way and whose line breaks are
+                    // escaped. Nothing read this key, so every item a 2.6.1 shop held
+                    // came back null and the shop was loaded with both sides empty.
+                    // It is read back through the same adapter that wrote it.
+                    if (value instanceof Map) {
+                        try {
+                            item.setItemStack(ConfigurationSerializableAdapter.readItemStack((Map<String, Object>) value));
+                        } catch (RuntimeException unreadable) {
+                            TradeShop.getPlugin().getLogger().warning("A shop item saved by an older TradeShop could not be read and was skipped: " + unreadable);
+                        }
+                    }
                     break;
             }
         });

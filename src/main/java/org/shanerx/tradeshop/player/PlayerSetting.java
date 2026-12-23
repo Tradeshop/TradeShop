@@ -100,10 +100,10 @@ public class PlayerSetting {
         for (Map.Entry<String, Object> entry : serialized.entrySet()) {
             switch (entry.getKey()) {
                 case "ownedShops":
-                    playerSetting.ownedShops.addAll((List<String>) entry.getValue());
+                    playerSetting.ownedShops.addAll(currentShopKeys((List<String>) entry.getValue()));
                     break;
                 case "staffShops":
-                    playerSetting.staffShops.addAll((List<String>) entry.getValue());
+                    playerSetting.staffShops.addAll(currentShopKeys((List<String>) entry.getValue()));
                     break;
                 case "showInvolvedStatus":
                     playerSetting.showInvolvedStatus = (boolean) entry.getValue();
@@ -119,6 +119,24 @@ public class PlayerSetting {
 
 
         return playerSetting;
+    }
+
+    /**
+     * A player's stored shop list, with each location in the form this build compares against.
+     *
+     * <p>The lists are matched with {@code contains(shop.getShopLocationAsSL().toString())}.
+     * 2.6.1 wrote them from double coordinates ({@code l::world::100.0::64.0::200.0}),
+     * so an old entry never matched: its shop was added a second time on the next
+     * save and could never be removed. Each entry is rewritten to the current form
+     * on read; anything that is not a location is kept as it is.
+     */
+    private static List<String> currentShopKeys(List<String> stored) {
+        List<String> keys = new ArrayList<>();
+        for (String key : stored) {
+            String canonical = ShopLocation.canonicalKey(key);
+            keys.add(canonical != null ? canonical : key);
+        }
+        return keys;
     }
 
     public Map<String, Object> serialize() {

@@ -39,6 +39,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,7 +109,10 @@ public class JsonShopData extends JsonConfiguration implements ShopConfiguration
     @Override
     public List<ShopLocation> list() {
         List<ShopLocation> shopsInFile = new ArrayList<>();
-        singleLayerKeySet().forEach(str -> shopsInFile.add(ShopLocation.deserialize(str)));
+        singleLayerKeySet().forEach(str -> {
+            ShopLocation loc = ShopLocation.deserialize(str);
+            if (loc != null) shopsInFile.add(loc);
+        });
         return shopsInFile;
     }
 
@@ -156,18 +160,67 @@ public class JsonShopData extends JsonConfiguration implements ShopConfiguration
             if (new File(oldFile).isFile()) new File(oldFile).renameTo(file);
         }
 
-        String data = "";
+        migrateLegacyKeys();
+    }
 
-        try {
-            for (Map.Entry<String, Object> entry : readToMap().entrySet()) {
-                if (entry.getKey().contains("l_")) {
-                    set(ShopLocation.deserialize(entry.getKey()).toString(), entry.getValue());
-                    remove(entry.getKey());
-                }
+    /**
+     * Rewrites shop keys written by older builds into the form this build reads.
+     *
+     * <p>Every lookup goes by {@code ShopLocation.toString()}, which is
+     * {@code l::world::100::64::200}. 2.6.1 wrote its keys from double coordinates,
+     * {@code l::world::100.0::64.0::200.0}, and nothing converted them, so every shop
+     * a 2.6.1 server had was missing after the upgrade: {@code loadASync} asked
+     * {@code containsKey} for the integer key and was told no.
+     *
+     * <p>This works on the top-level map itself rather than through
+     * {@code set}/{@code remove}. Those split their key on "." to walk nested
+     * sections, so a 2.6.1 key - which always holds "." - could be neither found nor
+     * removed through them.
+     *
+     * <p>It also replaces the loop that stood here, which matched any key containing
+     * "l_" and then set and removed it. For a key already in the current form that is
+     * the same key, so the set was undone by the remove: every shop in a world whose
+     * name held "l_" ("small_world", "hell_nether") was deleted from memory on load
+     * and from disk on the next save. A key is only moved now when its current form
+     * differs from it.
+     */
+    private void migrateLegacyKeys() {
+        Map<String, Object> stored = fileData.toMap();
+        Map<String, Object> migrated = new LinkedHashMap<>();
+        List<String> moved = new ArrayList<>();
+
+        for (Map.Entry<String, Object> entry : stored.entrySet()) {
+            String canonical = ShopLocation.canonicalKey(entry.getKey());
+            if (canonical == null || canonical.equals(entry.getKey())) {
+                migrated.put(entry.getKey(), entry.getValue());
             }
-        } catch (IOException ex) {
-            ex.printStackTrace();
         }
+
+        for (Map.Entry<String, Object> entry : stored.entrySet()) {
+            String canonical = ShopLocation.canonicalKey(entry.getKey());
+            if (canonical == null || canonical.equals(entry.getKey()))
+                continue;
+
+            if (migrated.containsKey(canonical)) {
+                // A shop has been saved at this sign under the current key since. That
+                // one is newer, so it is kept, and the old entry is left out with a note.
+                PLUGIN.getLogger().warning("Shop data for " + canonical + " in " + file.getName()
+                        + " exists in both the old and the current format; the old entry ("
+                        + entry.getKey() + ") was dropped.");
+                continue;
+            }
+
+            migrated.put(canonical, entry.getValue());
+            moved.add(entry.getKey());
+        }
+
+        if (moved.isEmpty() && migrated.size() == stored.size())
+            return;
+
+        fileData.loadData(migrated);
+        saveFile();
+        PLUGIN.getLogger().info("Updated " + moved.size() + " shop key(s) in " + file.getName()
+                + " to the current location format.");
     }
 
     /*
