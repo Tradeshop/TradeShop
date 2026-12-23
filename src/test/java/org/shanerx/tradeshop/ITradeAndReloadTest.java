@@ -43,6 +43,7 @@ class ITradeAndReloadTest extends ShopScenario {
         assertNotNull(created, "writing an iTrade sign with no chest beside it should create a shop");
         assertEquals(ShopType.ITRADE, created.getShopType());
         assertNull(created.getInventoryLocation(), "an iTrade shop has no storage");
+        assertNull(created.getChestAsSC(), "and asking for its chest answers null rather than throwing");
 
         Shop reloaded = new DataStorage(DataType.FLATFILE).loadShopFromSign(where);
         assertNotNull(reloaded, "and it should have been saved, which needs serialize() to cope with no chest");

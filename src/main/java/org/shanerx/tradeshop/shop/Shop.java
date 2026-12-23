@@ -212,6 +212,9 @@ public class Shop {
      * @return Shop storage as ShopChest
      */
     public ShopChest getChestAsSC() {
+        // Null when there is no storage (every iTrade shop, or a chest the owner broke),
+        // which ShopSubCommand and hasStock already check for. It used to throw instead.
+        if (chestLoc == null) return null;
         ShopChest sc = new ShopChest(chestLoc.getLocation());
         return sc != null ? sc : new ShopChest(getInventoryLocation().getBlock(), getOwner().getUUID(), getShopLocation());
     }
